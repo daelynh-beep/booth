@@ -9,7 +9,7 @@
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
     body {
-      background: radial-gradient(circle at center, #1b362d 0%, #0b1713 100%);
+      background: #0b1713;
       color: #f3e5c8;
       font-family: Georgia, serif;
       height: 100vh;
@@ -23,29 +23,11 @@
     .screen { display: none; flex-direction: column; align-items: center; justify-content: center; width: 100%; height: 100%; padding: 20px; }
     .screen.active { display: flex; }
 
-    /* Welcome Screen */
-    .border-box {
-      border: 2px solid #c5a059;
-      padding: clamp(24px, 5vw, 45px) clamp(18px, 4vw, 35px);
-      border-radius: 16px;
-      max-width: 560px;
-      width: 92%;
-      background: rgba(15, 31, 26, 0.85);
-      box-shadow: 0 0 40px rgba(0,0,0,0.6);
-    }
-    h1 {
-      font-size: clamp(2rem, 8.5vw, 3.4rem);
-      letter-spacing: clamp(1px, 0.5vw, 3px);
-      color: #f5e6c4;
-      margin-bottom: 18px;
-      line-height: 1.15;
-    }
-    .sub {
-      font-size: clamp(0.95rem, 3.5vw, 1.15rem);
-      letter-spacing: 1.5px;
-      color: #d4b982;
-      margin-bottom: 32px;
-      line-height: 1.8;
+    /* Welcome Screen Using Your Canva Image */
+    #welcome-screen {
+      background: url('welcome.jpg') center/cover no-repeat, radial-gradient(circle at center, #1b362d 0%, #0b1713 100%);
+      justify-content: flex-end;
+      padding-bottom: 12vh;
     }
     .btn {
       background: linear-gradient(135deg, #2d1b36, #4a2545);
@@ -57,7 +39,7 @@
       border-radius: 50px;
       cursor: pointer;
       letter-spacing: 2px;
-      box-shadow: 0 6px 20px rgba(0,0,0,0.5);
+      box-shadow: 0 8px 25px rgba(0,0,0,0.75);
       width: 100%;
       max-width: 340px;
     }
@@ -96,15 +78,7 @@
 
   <!-- SCREEN 1: WELCOME -->
   <div id="welcome-screen" class="screen active">
-    <div class="border-box">
-      <h1>CAPTURE<br>THE MAGIC</h1>
-      <div class="sub">
-        1. TAP TO START<br>
-        2. STRIKE TWO POSES<br>
-        3. PRINT &amp; MAKE A MAGNET
-      </div>
-      <button class="btn" onclick="startBooth()">TAP HERE TO START</button>
-    </div>
+    <button class="btn" onclick="startBooth()">TAP HERE TO START</button>
   </div>
 
   <!-- SCREEN 2: LIVE CAMERA + COUNTDOWN -->
@@ -134,6 +108,13 @@
     const canvas = document.getElementById('canvas');
     const ctx = canvas.getContext('2d');
     let shots = [];
+    let currentDataUrl = '';
+
+    // Preload optional Canva frame overlay
+    const overlayImg = new Image();
+    let overlayReady = false;
+    overlayImg.onload = () => { overlayReady = true; };
+    overlayImg.src = 'frame.png';
 
     function showScreen(id) {
       document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
@@ -218,22 +199,41 @@
       // Subtle dashed cut line in center
       ctx.strokeStyle = '#cccccc';
       ctx.lineWidth = 3;
-      ctx.setLineDash([15, 15]);
+      ctx.setLineDash([12, 12]);
       ctx.beginPath();
       ctx.moveTo(900, 0);
       ctx.lineTo(900, 1200);
       ctx.stroke();
       ctx.setLineDash([]);
 
-      const dataUrl = canvas.toDataURL('image/jpeg', 0.95);
-      document.getElementById('final-img').src = dataUrl;
-      document.getElementById('print-img').src = dataUrl;
+      // Apply Canva frame.png overlay if uploaded
+      if (overlayReady) {
+        ctx.drawImage(overlayImg, 0, 0, 1800, 1200);
+      }
+
+      currentDataUrl = canvas.toDataURL('image/jpeg', 0.95);
+      document.getElementById('final-img').src = currentDataUrl;
+      document.getElementById('print-img').src = currentDataUrl;
       showScreen('preview-screen');
     }
 
+    function saveCopy() {
+      if (!currentDataUrl) return;
+      const link = document.createElement('a');
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+      link.download = `WeddingBooth-${timestamp}.jpg`;
+      link.href = currentDataUrl;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    }
+
     function printPhoto() {
-      window.print();
-      setTimeout(resetBooth, 1500);
+      saveCopy();
+      setTimeout(() => {
+        window.print();
+        setTimeout(resetBooth, 1500);
+      }, 300);
     }
 
     function resetBooth() {
