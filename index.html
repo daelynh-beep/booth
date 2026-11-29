@@ -1,0 +1,230 @@
+html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Wedding Photo Booth</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+    body {
+      background: radial-gradient(circle at center, #1b362d 0%, #0b1713 100%);
+      color: #f3e5c8;
+      font-family: Georgia, serif;
+      height: 100vh;
+      width: 100vw;
+      overflow: hidden;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      text-align: center;
+    }
+    .screen { display: none; flex-direction: column; align-items: center; justify-content: center; width: 100%; height: 100%; padding: 30px; }
+    .screen.active { display: flex; }
+
+    /* Welcome Screen */
+    .border-box {
+      border: 2px solid #c5a059;
+      padding: 40px 30px;
+      border-radius: 16px;
+      max-width: 600px;
+      width: 90%;
+      background: rgba(15, 31, 26, 0.85);
+      box-shadow: 0 0 40px rgba(0,0,0,0.6);
+    }
+    h1 { font-size: 3.2rem; letter-spacing: 3px; color: #f5e6c4; margin-bottom: 15px; line-height: 1.1; }
+    .sub { font-size: 1.1rem; letter-spacing: 1.5px; color: #d4b982; margin-bottom: 35px; line-height: 1.8; }
+    .btn {
+      background: linear-gradient(135deg, #2d1b36, #4a2545);
+      border: 2px solid #c5a059;
+      color: #f5e6c4;
+      font-family: Georgia, serif;
+      font-size: 1.6rem;
+      padding: 20px 45px;
+      border-radius: 50px;
+      cursor: pointer;
+      letter-spacing: 2px;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.5);
+    }
+    .btn:active { transform: scale(0.96); }
+
+    /* Camera Screen */
+    #camera-wrap { position: relative; width: 85vw; max-width: 550px; aspect-ratio: 2/3; border: 3px solid #c5a059; border-radius: 14px; overflow: hidden; background: #000; }
+    video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+    #countdown {
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      font-size: 8rem; font-weight: bold; color: #fff;
+      text-shadow: 0 4px 25px rgba(0,0,0,0.9);
+    }
+    #pose-label {
+      position: absolute; top: 20px; width: 100%; font-size: 1.5rem; letter-spacing: 2px;
+      color: #f5e6c4; text-shadow: 0 2px 10px rgba(0,0,0,0.9);
+    }
+    #flash { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; transition: opacity 0.15s; }
+
+    /* Preview Screen */
+    #final-img { max-width: 85vw; max-height: 60vh; border: 3px solid #c5a059; border-radius: 8px; margin-bottom: 25px; background: #fff; }
+    .btn-row { display: flex; gap: 20px; }
+    .btn-secondary { background: transparent; border: 2px solid #8c7343; color: #d4b982; font-size: 1.2rem; padding: 15px 30px; }
+
+    /* Print Only Mode */
+    @media print {
+      body { background: #fff; margin: 0; padding: 0; }
+      .screen { display: none !important; }
+      #print-area { display: block !important; width: 100%; height: 100%; }
+      #print-area img { width: 100%; height: auto; display: block; }
+    }
+    #print-area { display: none; }
+  </style>
+</head>
+<body>
+
+  <!-- SCREEN 1: WELCOME -->
+  <div id="welcome-screen" class="screen active">
+    <div class="border-box">
+      <h1>CAPTURE<br>THE MAGIC</h1>
+      <div class="sub">
+        1. TAP TO START<br>
+        2. STRIKE TWO POSES<br>
+        3. PRINT &amp; MAKE A MAGNET
+      </div>
+      <button class="btn" onclick="startBooth()">TAP HERE TO START</button>
+    </div>
+  </div>
+
+  <!-- SCREEN 2: LIVE CAMERA + COUNTDOWN -->
+  <div id="camera-screen" class="screen">
+    <div id="camera-wrap">
+      <video id="video" autoplay playsinline></video>
+      <div id="pose-label">POSE 1 OF 2</div>
+      <div id="countdown"></div>
+    </div>
+  </div>
+
+  <!-- SCREEN 3: PREVIEW & PRINT -->
+  <div id="preview-screen" class="screen">
+    <img id="final-img" src="" alt="Your Photo Strip">
+    <div class="btn-row">
+      <button class="btn btn-secondary" onclick="resetBooth()">RETAKE</button>
+      <button class="btn" onclick="printPhoto()">PRINT MAGNETS</button>
+    </div>
+  </div>
+
+  <div id="flash"></div>
+  <canvas id="canvas" width="1800" height="1200" style="display:none;"></canvas>
+  <div id="print-area"><img id="print-img" src=""></div>
+
+  <script>
+    const video = document.getElementById('video');
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    let shots = [];
+
+    function showScreen(id) {
+      document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+      document.getElementById(id).classList.add('active');
+    }
+
+    async function startBooth() {
+      shots = [];
+      showScreen('camera-screen');
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 960 } }, audio: false });
+        video.srcObject = stream;
+        await new Promise(r => setTimeout(r, 800));
+        await takeCountdownShot('POSE 1 OF 2');
+        await new Promise(r => setTimeout(r, 1200));
+        await takeCountdownShot('POSE 2 OF 2');
+        stream.getTracks().forEach(t => t.stop());
+        buildComposite();
+      } catch (err) {
+        alert('Please allow camera access in Safari settings to use the photo booth.');
+        resetBooth();
+      }
+    }
+
+    function takeCountdownShot(label) {
+      return new Promise(resolve => {
+        const labelEl = document.getElementById('pose-label');
+        const countEl = document.getElementById('countdown');
+        labelEl.textContent = label;
+        let count = 3;
+        countEl.textContent = count;
+
+        const timer = setInterval(() => {
+          count--;
+          if (count > 0) {
+            countEl.textContent = count;
+          } else {
+            clearInterval(timer);
+            countEl.textContent = '';
+            triggerFlash();
+            shots.push(captureFrame());
+            resolve();
+          }
+        }, 1000);
+      });
+    }
+
+    function triggerFlash() {
+      const flash = document.getElementById('flash');
+      flash.style.opacity = '1';
+      setTimeout(() => { flash.style.opacity = '0'; }, 150);
+    }
+
+    function captureFrame() {
+      const temp = document.createElement('canvas');
+      temp.width = 900;
+      temp.height = 1200;
+      const tctx = temp.getContext('2d');
+      tctx.translate(900, 0);
+      tctx.scale(-1, 1);
+
+      const vRatio = video.videoWidth / video.videoHeight;
+      const tRatio = 900 / 1200;
+      let sx = 0, sy = 0, sw = video.videoWidth, sh = video.videoHeight;
+      if (vRatio > tRatio) {
+        sw = video.videoHeight * tRatio;
+        sx = (video.videoWidth - sw) / 2;
+      } else {
+        sh = video.videoWidth / tRatio;
+        sy = (video.videoHeight - sh) / 2;
+      }
+      tctx.drawImage(video, sx, sy, sw, sh, 0, 0, 900, 1200);
+      return temp;
+    }
+
+    function buildComposite() {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, 1800, 1200);
+      ctx.drawImage(shots[0], 20, 20, 860, 1160);
+      ctx.drawImage(shots[1], 920, 20, 860, 1160);
+
+      // Subtle dashed cut line in center
+      ctx.strokeStyle = '#cccccc';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([15, 15]);
+      ctx.beginPath();
+      ctx.moveTo(900, 0);
+      ctx.lineTo(900, 1200);
+      ctx.stroke();
+
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.95);
+      document.getElementById('final-img').src = dataUrl;
+      document.getElementById('print-img').src = dataUrl;
+      showScreen('preview-screen');
+    }
+
+    function printPhoto() {
+      window.print();
+      setTimeout(resetBooth, 1500);
+    }
+
+    function resetBooth() {
+      showScreen('welcome-screen');
+    }
+  </script>
+</body>
+</html>
