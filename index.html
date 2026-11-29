@@ -2,8 +2,10 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Wedding Photo Booth</title>
+  <title>Wedding Booth</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
     body {
@@ -61,15 +63,6 @@
     #final-img { max-width: 88vw; max-height: 60vh; border: 3px solid #c5a059; border-radius: 8px; margin-bottom: 25px; background: #fff; }
     .btn-row { display: flex; gap: 15px; width: 90%; max-width: 460px; justify-content: center; }
     .btn-secondary { background: transparent; border: 2px solid #8c7343; color: #d4b982; font-size: clamp(1rem, 3.5vw, 1.2rem); padding: 15px 20px; }
-
-    /* Print Only Mode */
-    @media print {
-      body { background: #fff; margin: 0; padding: 0; }
-      .screen { display: none !important; }
-      #print-area { display: block !important; width: 100%; height: 100%; }
-      #print-area img { width: 100%; height: auto; display: block; }
-    }
-    #print-area { display: none; }
   </style>
 </head>
 <body>
@@ -99,13 +92,14 @@
 
   <div id="flash"></div>
   <canvas id="canvas" width="1800" height="1200" style="display:none;"></canvas>
-  <div id="print-area"><img id="print-img" src=""></div>
+  <iframe id="print-frame" style="position:fixed;right:0;bottom:0;width:0;height:0;border:0;"></iframe>
 
   <script>
     const video = document.getElementById('video');
     const canvas = document.getElementById('canvas');
     const ctx = canvas.getContext('2d');
     let shots = [];
+    let currentDataUrl = '';
 
     const overlayImg = new Image();
     let overlayReady = false;
@@ -130,7 +124,7 @@
         stream.getTracks().forEach(t => t.stop());
         buildComposite();
       } catch (err) {
-        alert('Please allow camera access in Safari settings to use the photo booth.');
+        alert('Please allow camera access in Settings to use the photo booth.');
         resetBooth();
       }
     }
@@ -195,7 +189,7 @@
       // Subtle dashed cut line in center
       ctx.strokeStyle = '#cccccc';
       ctx.lineWidth = 3;
-      ctx.setLineDash([12, 12]);
+      ctx.setLineDash([15, 15]);
       ctx.beginPath();
       ctx.moveTo(900, 0);
       ctx.lineTo(900, 1200);
@@ -206,17 +200,13 @@
         ctx.drawImage(overlayImg, 0, 0, 1800, 1200);
       }
 
-      const dataUrl = canvas.toDataURL('image/jpeg', 0.95);
-      document.getElementById('final-img').src = dataUrl;
-      document.getElementById('print-img').src = dataUrl;
+      currentDataUrl = canvas.toDataURL('image/jpeg', 0.95);
+      document.getElementById('final-img').src = currentDataUrl;
       showScreen('preview-screen');
     }
 
     function printAndSave() {
-      // 1. Trigger iPad AirPrint immediately on tap
-      window.print();
-
-      // 2. Save digital copy to iPad Files -> Downloads
+      // 1. Save digital copy to iPad Files -> Downloads
       canvas.toBlob(blob => {
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
@@ -229,7 +219,14 @@
         setTimeout(() => URL.revokeObjectURL(url), 5000);
       }, 'image/jpeg', 0.95);
 
-      setTimeout(resetBooth, 1500);
+      // 2. Print via hidden iframe (works inside full-screen Home Screen apps)
+      const frame = document.getElementById('print-frame');
+      const doc = frame.contentWindow.document;
+      doc.open();
+      doc.write(`<html><body style="margin:0;"><img src="${currentDataUrl}" style="width:100%;height:auto;display:block;" onload="window.focus();window.print();"></body></html>`);
+      doc.close();
+
+      setTimeout(resetBooth, 2000);
     }
 
     function resetBooth() {
