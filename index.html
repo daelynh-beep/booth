@@ -89,21 +89,30 @@
       size: 6in 4in;
       margin: 0;
     }
-    @media print {
-      body { background: #fff; margin: 0; padding: 0; width: 6in; height: 4in; }
-      .screen, #flash { display: none !important; }
-      #print-area { display: block !important; width: 6in; height: 4in; overflow: hidden; }
-      #print-area img { width: 6in; height: 4in; object-fit: fill; display: block; }
+    #print-area {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 6in;
+      height: 4in;
+      visibility: hidden;
+      pointer-events: none;
+      z-index: -1;
     }
-    #print-area { display: none; }
+    @media print {
+      body { background: #fff; margin: 0; padding: 0; }
+      .screen, #flash { visibility: hidden !important; }
+      #print-area { visibility: visible !important; z-index: 9999; width: 100vw; height: 100vh; }
+      #print-area img { width: 100%; height: 100%; object-fit: contain; display: block; }
+    }
   </style>
 </head>
 <body>
 
   <!-- SCREEN 1: WELCOME -->
   <div id="welcome-screen" class="screen active">
-    <button class="btn" onclick="startBooth()">TAP HERE TO START</button>
-    <button id="gallery-btn" onclick="openGallery()">Saved Photos (<span id="photo-count">0</span>)</button>
+    <button class="btn" id="start-btn">TAP HERE TO START</button>
+    <button id="gallery-btn">Saved Photos (<span id="photo-count">0</span>)</button>
   </div>
 
   <!-- SCREEN 2: LIVE CAMERA + COUNTDOWN -->
@@ -119,16 +128,16 @@
   <div id="preview-screen" class="screen">
     <img id="final-img" src="" alt="Your Photo Strip">
     <div class="btn-row">
-      <button class="btn btn-secondary" onclick="resetBooth()">RETAKE</button>
-      <button class="btn" onclick="printAndSave()">PRINT MAGNETS</button>
+      <button class="btn btn-secondary" id="retake-btn">RETAKE</button>
+      <button class="btn" id="print-btn">PRINT MAGNETS</button>
     </div>
   </div>
 
-  <!-- SCREEN 4: SAVED PHOTOS GALLERY (FOR YOU AFTER THE WEDDING) -->
+  <!-- SCREEN 4: SAVED PHOTOS GALLERY -->
   <div id="gallery-screen" class="screen">
     <h2 style="margin-bottom:10px;">Saved Wedding Booth Photos</h2>
     <p style="font-size:0.9rem;color:#d4b982;margin-bottom:15px;">Tap and hold any photo to save to your Camera Roll</p>
-    <button class="btn btn-secondary" onclick="resetBooth()" style="max-width:220px;">BACK TO BOOTH</button>
+    <button class="btn btn-secondary" id="back-btn" style="max-width:220px;">BACK TO BOOTH</button>
     <div id="gallery-grid"></div>
   </div>
 
@@ -142,42 +151,52 @@
     const ctx = canvas.getContext('2d');
     let shots = [];
     let currentDataUrl = '';
-    let db;
+    let db = null;
 
-    // Initialize local browser database to safely store all photos
-    const req = indexedDB.open('WeddingBoothDB', 1);
-    req.onupgradeneeded = e => {
-      db = e.target.result;
-      db.createObjectStore('photos', { keyPath: 'id', autoIncrement: true });
-    };
-    req.onsuccess = e => {
-      db = e.target.result;
-      updatePhotoCount();
-    };
+    // Initialize local browser database safely
+    try {
+      const req = indexedDB.open('WeddingBoothDB', 1);
+      req.onupgradeneeded = function(e) {
+        db = e.target.result;
+        db.createObjectStore('photos', { keyPath: 'id', autoIncrement: true });
+      };
+      req.onsuccess = function(e) {
+        db = e.target.result;
+        updatePhotoCount();
+      };
+    } catch (e) {
+      console.log('Storage unavailable');
+    }
 
     function updatePhotoCount() {
       if (!db) return;
-      const tx = db.transaction('photos', 'readonly');
-      const countReq = tx.objectStore('photos').count();
-      countReq.onsuccess = () => {
-        document.getElementById('photo-count').textContent = countReq.result;
-      };
+      try {
+        const tx = db.transaction('photos', 'readonly');
+        const countReq = tx.objectStore('photos').count();
+        countReq.onsuccess = function() {
+          document.getElementById('photo-count').textContent = countReq.result;
+        };
+      } catch (e) {}
     }
 
     function savePhotoToDB(dataUrl) {
       if (!db) return;
-      const tx = db.transaction('photos', 'readwrite');
-      tx.objectStore('photos').add({ dataUrl, date: new Date().toISOString() });
-      tx.oncomplete = () => updatePhotoCount();
+      try {
+        const tx = db.transaction('photos', 'readwrite');
+        tx.objectStore('photos').add({ dataUrl: dataUrl, date: new Date().toISOString() });
+        tx.oncomplete = function() { updatePhotoCount(); };
+      } catch (e) {}
     }
 
     const overlayImg = new Image();
     let overlayReady = false;
-    overlayImg.onload = () => { overlayReady = true; };
+    overlayImg.onload = function() { overlayReady = true; };
     overlayImg.src = 'frame.png';
 
     function showScreen(id) {
-      document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+      document.querySelectorAll('.screen').forEach(function(s) {
+        s.classList.remove('active');
+      });
       document.getElementById(id).classList.add('active');
     }
 
@@ -185,13 +204,16 @@
       shots = [];
       showScreen('camera-screen');
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 960 } }, audio: false });
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 960 } },
+          audio: false
+        });
         video.srcObject = stream;
-        await new Promise(r => setTimeout(r, 800));
+        await new Promise(function(r) { setTimeout(r, 800); });
         await takeCountdownShot('POSE 1 OF 2');
-        await new Promise(r => setTimeout(r, 1200));
+        await new Promise(function(r) { setTimeout(r, 1200); });
         await takeCountdownShot('POSE 2 OF 2');
-        stream.getTracks().forEach(t => t.stop());
+        stream.getTracks().forEach(function(t) { t.stop(); });
         buildComposite();
       } catch (err) {
         alert('Please allow camera access in Settings to use the photo booth.');
@@ -200,14 +222,14 @@
     }
 
     function takeCountdownShot(label) {
-      return new Promise(resolve => {
+      return new Promise(function(resolve) {
         const labelEl = document.getElementById('pose-label');
         const countEl = document.getElementById('countdown');
         labelEl.textContent = label;
         let count = 3;
         countEl.textContent = count;
 
-        const timer = setInterval(() => {
+        const timer = setInterval(function() {
           count--;
           if (count > 0) {
             countEl.textContent = count;
@@ -225,7 +247,7 @@
     function triggerFlash() {
       const flash = document.getElementById('flash');
       flash.style.opacity = '1';
-      setTimeout(() => { flash.style.opacity = '0'; }, 150);
+      setTimeout(function() { flash.style.opacity = '0'; }, 150);
     }
 
     function captureFrame() {
@@ -259,16 +281,3 @@
       // Subtle dashed cut line in center
       ctx.strokeStyle = '#cccccc';
       ctx.lineWidth = 3;
-      ctx.setLineDash([15, 15]);
-      ctx.beginPath();
-      ctx.moveTo(900, 0);
-      ctx.lineTo(900, 1200);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      if (overlayReady) {
-        ctx.drawImage(overlayImg, 0, 0, 1800, 1200);
-      }
-
-      currentDataUrl = canvas.toDataURL('image/jpeg', 0.95);
-      document.getElementById('final-img').src = currentDataUrl;
