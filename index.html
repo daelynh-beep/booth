@@ -2,8 +2,6 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Wedding Photo Booth</title>
   <style>
@@ -23,7 +21,7 @@
     .screen { display: none; flex-direction: column; align-items: center; justify-content: center; width: 100%; height: 100%; padding: 20px; }
     .screen.active { display: flex; }
 
-    /* Welcome Screen Using Your Canva Image */
+    /* Welcome Screen */
     #welcome-screen {
       background: url('welcome.jpg') center/cover no-repeat, radial-gradient(circle at center, #1b362d 0%, #0b1713 100%);
       justify-content: flex-end;
@@ -95,7 +93,7 @@
     <img id="final-img" src="" alt="Your Photo Strip">
     <div class="btn-row">
       <button class="btn btn-secondary" onclick="resetBooth()">RETAKE</button>
-      <button class="btn" onclick="printPhoto()">PRINT MAGNETS</button>
+      <button class="btn" onclick="printAndSave()">PRINT MAGNETS</button>
     </div>
   </div>
 
@@ -108,9 +106,7 @@
     const canvas = document.getElementById('canvas');
     const ctx = canvas.getContext('2d');
     let shots = [];
-    let currentDataUrl = '';
 
-    // Preload optional Canva frame overlay
     const overlayImg = new Image();
     let overlayReady = false;
     overlayImg.onload = () => { overlayReady = true; };
@@ -206,34 +202,34 @@
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Apply Canva frame.png overlay if uploaded
       if (overlayReady) {
         ctx.drawImage(overlayImg, 0, 0, 1800, 1200);
       }
 
-      currentDataUrl = canvas.toDataURL('image/jpeg', 0.95);
-      document.getElementById('final-img').src = currentDataUrl;
-      document.getElementById('print-img').src = currentDataUrl;
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.95);
+      document.getElementById('final-img').src = dataUrl;
+      document.getElementById('print-img').src = dataUrl;
       showScreen('preview-screen');
     }
 
-    function saveCopy() {
-      if (!currentDataUrl) return;
-      const link = document.createElement('a');
-      const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-      link.download = `WeddingBooth-${timestamp}.jpg`;
-      link.href = currentDataUrl;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-    }
+    function printAndSave() {
+      // 1. Trigger iPad AirPrint immediately on tap
+      window.print();
 
-    function printPhoto() {
-      saveCopy();
-      setTimeout(() => {
-        window.print();
-        setTimeout(resetBooth, 1500);
-      }, 300);
+      // 2. Save digital copy to iPad Files -> Downloads
+      canvas.toBlob(blob => {
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+        link.download = `WeddingBooth-${timestamp}.jpg`;
+        link.href = url;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+      }, 'image/jpeg', 0.95);
+
+      setTimeout(resetBooth, 1500);
     }
 
     function resetBooth() {
