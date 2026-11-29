@@ -28,6 +28,7 @@
       background: url('welcome.jpg') center/cover no-repeat, radial-gradient(circle at center, #1b362d 0%, #0b1713 100%);
       justify-content: flex-end;
       padding-bottom: 12vh;
+      position: relative;
     }
     .btn {
       background: linear-gradient(135deg, #2d1b36, #4a2545);
@@ -44,6 +45,20 @@
       max-width: 340px;
     }
     .btn:active { transform: scale(0.96); }
+
+    /* Subtle corner gallery button for after the wedding */
+    #gallery-btn {
+      position: absolute;
+      bottom: 14px;
+      right: 16px;
+      background: rgba(11, 23, 19, 0.6);
+      border: 1px solid rgba(197, 160, 89, 0.35);
+      color: rgba(243, 229, 200, 0.6);
+      font-size: 0.75rem;
+      padding: 6px 12px;
+      border-radius: 20px;
+      cursor: pointer;
+    }
 
     /* Camera Screen */
     #camera-wrap { position: relative; width: 85vw; max-width: 520px; aspect-ratio: 2/3; border: 3px solid #c5a059; border-radius: 14px; overflow: hidden; background: #000; }
@@ -63,6 +78,24 @@
     #final-img { max-width: 88vw; max-height: 60vh; border: 3px solid #c5a059; border-radius: 8px; margin-bottom: 25px; background: #fff; }
     .btn-row { display: flex; gap: 15px; width: 90%; max-width: 460px; justify-content: center; }
     .btn-secondary { background: transparent; border: 2px solid #8c7343; color: #d4b982; font-size: clamp(1rem, 3.5vw, 1.2rem); padding: 15px 20px; }
+
+    /* Saved Gallery Screen */
+    #gallery-screen { justify-content: flex-start; padding-top: 30px; overflow-y: auto; }
+    #gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; width: 100%; max-width: 900px; margin: 20px 0; }
+    #gallery-grid img { width: 100%; border: 2px solid #c5a059; border-radius: 6px; }
+
+    /* Exact 4x6 Borderless Print Layout */
+    @page {
+      size: 6in 4in;
+      margin: 0;
+    }
+    @media print {
+      body { background: #fff; margin: 0; padding: 0; width: 6in; height: 4in; }
+      .screen, #flash { display: none !important; }
+      #print-area { display: block !important; width: 6in; height: 4in; overflow: hidden; }
+      #print-area img { width: 6in; height: 4in; object-fit: fill; display: block; }
+    }
+    #print-area { display: none; }
   </style>
 </head>
 <body>
@@ -70,6 +103,7 @@
   <!-- SCREEN 1: WELCOME -->
   <div id="welcome-screen" class="screen active">
     <button class="btn" onclick="startBooth()">TAP HERE TO START</button>
+    <button id="gallery-btn" onclick="openGallery()">Saved Photos (<span id="photo-count">0</span>)</button>
   </div>
 
   <!-- SCREEN 2: LIVE CAMERA + COUNTDOWN -->
@@ -90,9 +124,17 @@
     </div>
   </div>
 
+  <!-- SCREEN 4: SAVED PHOTOS GALLERY (FOR YOU AFTER THE WEDDING) -->
+  <div id="gallery-screen" class="screen">
+    <h2 style="margin-bottom:10px;">Saved Wedding Booth Photos</h2>
+    <p style="font-size:0.9rem;color:#d4b982;margin-bottom:15px;">Tap and hold any photo to save to your Camera Roll</p>
+    <button class="btn btn-secondary" onclick="resetBooth()" style="max-width:220px;">BACK TO BOOTH</button>
+    <div id="gallery-grid"></div>
+  </div>
+
   <div id="flash"></div>
   <canvas id="canvas" width="1800" height="1200" style="display:none;"></canvas>
-  <iframe id="print-frame" style="position:fixed;right:0;bottom:0;width:0;height:0;border:0;"></iframe>
+  <div id="print-area"><img id="print-img" src=""></div>
 
   <script>
     const video = document.getElementById('video');
@@ -100,6 +142,34 @@
     const ctx = canvas.getContext('2d');
     let shots = [];
     let currentDataUrl = '';
+    let db;
+
+    // Initialize local browser database to safely store all photos
+    const req = indexedDB.open('WeddingBoothDB', 1);
+    req.onupgradeneeded = e => {
+      db = e.target.result;
+      db.createObjectStore('photos', { keyPath: 'id', autoIncrement: true });
+    };
+    req.onsuccess = e => {
+      db = e.target.result;
+      updatePhotoCount();
+    };
+
+    function updatePhotoCount() {
+      if (!db) return;
+      const tx = db.transaction('photos', 'readonly');
+      const countReq = tx.objectStore('photos').count();
+      countReq.onsuccess = () => {
+        document.getElementById('photo-count').textContent = countReq.result;
+      };
+    }
+
+    function savePhotoToDB(dataUrl) {
+      if (!db) return;
+      const tx = db.transaction('photos', 'readwrite');
+      tx.objectStore('photos').add({ dataUrl, date: new Date().toISOString() });
+      tx.oncomplete = () => updatePhotoCount();
+    }
 
     const overlayImg = new Image();
     let overlayReady = false;
@@ -202,36 +272,3 @@
 
       currentDataUrl = canvas.toDataURL('image/jpeg', 0.95);
       document.getElementById('final-img').src = currentDataUrl;
-      showScreen('preview-screen');
-    }
-
-    function printAndSave() {
-      // 1. Save digital copy to iPad Files -> Downloads
-      canvas.toBlob(blob => {
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-        link.download = `WeddingBooth-${timestamp}.jpg`;
-        link.href = url;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        setTimeout(() => URL.revokeObjectURL(url), 5000);
-      }, 'image/jpeg', 0.95);
-
-      // 2. Print via hidden iframe (works inside full-screen Home Screen apps)
-      const frame = document.getElementById('print-frame');
-      const doc = frame.contentWindow.document;
-      doc.open();
-      doc.write(`<html><body style="margin:0;"><img src="${currentDataUrl}" style="width:100%;height:auto;display:block;" onload="window.focus();window.print();"></body></html>`);
-      doc.close();
-
-      setTimeout(resetBooth, 2000);
-    }
-
-    function resetBooth() {
-      showScreen('welcome-screen');
-    }
-  </script>
-</body>
-</html>
