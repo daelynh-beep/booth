@@ -2,10 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Wedding Booth</title>
+  <title>Wedding Photo Booth</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
     body {
@@ -28,7 +26,6 @@
       background: url('welcome.jpg') center/cover no-repeat, radial-gradient(circle at center, #1b362d 0%, #0b1713 100%);
       justify-content: flex-end;
       padding-bottom: 12vh;
-      position: relative;
     }
     .btn {
       background: linear-gradient(135deg, #2d1b36, #4a2545);
@@ -45,20 +42,6 @@
       max-width: 340px;
     }
     .btn:active { transform: scale(0.96); }
-
-    /* Subtle corner gallery button for after the wedding */
-    #gallery-btn {
-      position: absolute;
-      bottom: 14px;
-      right: 16px;
-      background: rgba(11, 23, 19, 0.6);
-      border: 1px solid rgba(197, 160, 89, 0.35);
-      color: rgba(243, 229, 200, 0.6);
-      font-size: 0.75rem;
-      padding: 6px 12px;
-      border-radius: 20px;
-      cursor: pointer;
-    }
 
     /* Camera Screen */
     #camera-wrap { position: relative; width: 85vw; max-width: 520px; aspect-ratio: 2/3; border: 3px solid #c5a059; border-radius: 14px; overflow: hidden; background: #000; }
@@ -79,40 +62,21 @@
     .btn-row { display: flex; gap: 15px; width: 90%; max-width: 460px; justify-content: center; }
     .btn-secondary { background: transparent; border: 2px solid #8c7343; color: #d4b982; font-size: clamp(1rem, 3.5vw, 1.2rem); padding: 15px 20px; }
 
-    /* Saved Gallery Screen */
-    #gallery-screen { justify-content: flex-start; padding-top: 30px; overflow-y: auto; }
-    #gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; width: 100%; max-width: 900px; margin: 20px 0; }
-    #gallery-grid img { width: 100%; border: 2px solid #c5a059; border-radius: 6px; }
-
-    /* Exact 4x6 Borderless Print Layout */
-    @page {
-      size: 6in 4in;
-      margin: 0;
-    }
-    #print-area {
-      position: fixed;
-      top: 0;
-      left: 0;
-      width: 6in;
-      height: 4in;
-      visibility: hidden;
-      pointer-events: none;
-      z-index: -1;
-    }
+    /* Print Only Mode */
     @media print {
       body { background: #fff; margin: 0; padding: 0; }
-      .screen, #flash { visibility: hidden !important; }
-      #print-area { visibility: visible !important; z-index: 9999; width: 100vw; height: 100vh; }
-      #print-area img { width: 100%; height: 100%; object-fit: contain; display: block; }
+      .screen { display: none !important; }
+      #print-area { display: block !important; width: 100%; height: 100%; }
+      #print-area img { width: 100%; height: auto; display: block; }
     }
+    #print-area { display: none; }
   </style>
 </head>
 <body>
 
   <!-- SCREEN 1: WELCOME -->
   <div id="welcome-screen" class="screen active">
-    <button class="btn" id="start-btn">TAP HERE TO START</button>
-    <button id="gallery-btn">Saved Photos (<span id="photo-count">0</span>)</button>
+    <button class="btn" onclick="startBooth()">TAP HERE TO START</button>
   </div>
 
   <!-- SCREEN 2: LIVE CAMERA + COUNTDOWN -->
@@ -128,17 +92,9 @@
   <div id="preview-screen" class="screen">
     <img id="final-img" src="" alt="Your Photo Strip">
     <div class="btn-row">
-      <button class="btn btn-secondary" id="retake-btn">RETAKE</button>
-      <button class="btn" id="print-btn">PRINT MAGNETS</button>
+      <button class="btn btn-secondary" onclick="resetBooth()">RETAKE</button>
+      <button class="btn" onclick="printAndSave()">PRINT MAGNETS</button>
     </div>
-  </div>
-
-  <!-- SCREEN 4: SAVED PHOTOS GALLERY -->
-  <div id="gallery-screen" class="screen">
-    <h2 style="margin-bottom:10px;">Saved Wedding Booth Photos</h2>
-    <p style="font-size:0.9rem;color:#d4b982;margin-bottom:15px;">Tap and hold any photo to save to your Camera Roll</p>
-    <button class="btn btn-secondary" id="back-btn" style="max-width:220px;">BACK TO BOOTH</button>
-    <div id="gallery-grid"></div>
   </div>
 
   <div id="flash"></div>
@@ -150,53 +106,14 @@
     const canvas = document.getElementById('canvas');
     const ctx = canvas.getContext('2d');
     let shots = [];
-    let currentDataUrl = '';
-    let db = null;
-
-    // Initialize local browser database safely
-    try {
-      const req = indexedDB.open('WeddingBoothDB', 1);
-      req.onupgradeneeded = function(e) {
-        db = e.target.result;
-        db.createObjectStore('photos', { keyPath: 'id', autoIncrement: true });
-      };
-      req.onsuccess = function(e) {
-        db = e.target.result;
-        updatePhotoCount();
-      };
-    } catch (e) {
-      console.log('Storage unavailable');
-    }
-
-    function updatePhotoCount() {
-      if (!db) return;
-      try {
-        const tx = db.transaction('photos', 'readonly');
-        const countReq = tx.objectStore('photos').count();
-        countReq.onsuccess = function() {
-          document.getElementById('photo-count').textContent = countReq.result;
-        };
-      } catch (e) {}
-    }
-
-    function savePhotoToDB(dataUrl) {
-      if (!db) return;
-      try {
-        const tx = db.transaction('photos', 'readwrite');
-        tx.objectStore('photos').add({ dataUrl: dataUrl, date: new Date().toISOString() });
-        tx.oncomplete = function() { updatePhotoCount(); };
-      } catch (e) {}
-    }
 
     const overlayImg = new Image();
     let overlayReady = false;
-    overlayImg.onload = function() { overlayReady = true; };
+    overlayImg.onload = () => { overlayReady = true; };
     overlayImg.src = 'frame.png';
 
     function showScreen(id) {
-      document.querySelectorAll('.screen').forEach(function(s) {
-        s.classList.remove('active');
-      });
+      document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
       document.getElementById(id).classList.add('active');
     }
 
@@ -204,32 +121,29 @@
       shots = [];
       showScreen('camera-screen');
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 960 } },
-          audio: false
-        });
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 960 } }, audio: false });
         video.srcObject = stream;
-        await new Promise(function(r) { setTimeout(r, 800); });
+        await new Promise(r => setTimeout(r, 800));
         await takeCountdownShot('POSE 1 OF 2');
-        await new Promise(function(r) { setTimeout(r, 1200); });
+        await new Promise(r => setTimeout(r, 1200));
         await takeCountdownShot('POSE 2 OF 2');
-        stream.getTracks().forEach(function(t) { t.stop(); });
+        stream.getTracks().forEach(t => t.stop());
         buildComposite();
       } catch (err) {
-        alert('Please allow camera access in Settings to use the photo booth.');
+        alert('Please allow camera access in Safari settings to use the photo booth.');
         resetBooth();
       }
     }
 
     function takeCountdownShot(label) {
-      return new Promise(function(resolve) {
+      return new Promise(resolve => {
         const labelEl = document.getElementById('pose-label');
         const countEl = document.getElementById('countdown');
         labelEl.textContent = label;
         let count = 3;
         countEl.textContent = count;
 
-        const timer = setInterval(function() {
+        const timer = setInterval(() => {
           count--;
           if (count > 0) {
             countEl.textContent = count;
@@ -247,7 +161,7 @@
     function triggerFlash() {
       const flash = document.getElementById('flash');
       flash.style.opacity = '1';
-      setTimeout(function() { flash.style.opacity = '0'; }, 150);
+      setTimeout(() => { flash.style.opacity = '0'; }, 150);
     }
 
     function captureFrame() {
@@ -281,3 +195,46 @@
       // Subtle dashed cut line in center
       ctx.strokeStyle = '#cccccc';
       ctx.lineWidth = 3;
+      ctx.setLineDash([12, 12]);
+      ctx.beginPath();
+      ctx.moveTo(900, 0);
+      ctx.lineTo(900, 1200);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      if (overlayReady) {
+        ctx.drawImage(overlayImg, 0, 0, 1800, 1200);
+      }
+
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.95);
+      document.getElementById('final-img').src = dataUrl;
+      document.getElementById('print-img').src = dataUrl;
+      showScreen('preview-screen');
+    }
+
+    function printAndSave() {
+      // 1. Trigger iPad AirPrint immediately on tap
+      window.print();
+
+      // 2. Save digital copy to iPad Files -> Downloads
+      canvas.toBlob(blob => {
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+        link.download = `WeddingBooth-${timestamp}.jpg`;
+        link.href = url;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+      }, 'image/jpeg', 0.95);
+
+      setTimeout(resetBooth, 1500);
+    }
+
+    function resetBooth() {
+      showScreen('welcome-screen');
+    }
+  </script>
+</body>
+</html>
